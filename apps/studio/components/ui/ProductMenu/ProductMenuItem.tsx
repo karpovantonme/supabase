@@ -26,6 +26,7 @@ export const ProductMenuItem = ({
     rightIcon,
     isExternal,
     label,
+    labelVariant,
     disabled,
     shortcutId,
     isLoading,
@@ -44,7 +45,7 @@ export const ProductMenuItem = ({
           {label !== undefined && (
             <Badge
               className="shrink-0"
-              variant={label.toLowerCase() === 'new' ? 'success' : 'warning'}
+              variant={labelVariant ?? (label.toLowerCase() === 'new' ? 'success' : 'warning')}
             >
               {label}
             </Badge>

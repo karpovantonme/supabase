@@ -150,7 +150,7 @@ export const generateProductRoutes = (
             link: ref && (isProjectBuilding ? buildingUrl : `/project/${ref}/workers`),
             shortcutId: SHORTCUT_IDS.NAV_WORKERS,
             badge: (
-              <Badge variant="success" className="px-1.5 py-0 text-[10px] leading-4">
+              <Badge variant="warning" className="px-1.5 py-0 text-[10px] leading-4">
                 New
               </Badge>
             ),

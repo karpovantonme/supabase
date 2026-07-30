@@ -24,6 +24,11 @@ export interface ProductMenuGroupItem {
   isExternal?: boolean
   disabled?: boolean
   label?: string
+  /**
+   * Override the badge variant applied to `label`. Defaults to `success` for
+   * "new" (case-insensitive) and `warning` otherwise.
+   */
+  labelVariant?: 'default' | 'success' | 'warning' | 'destructive'
   hasChild?: boolean
   childId?: string
   childIcon?: ReactNode

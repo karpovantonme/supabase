@@ -23,6 +23,8 @@ const useGenerateWorkersMenu = (): ProductMenuGroup[] => {
             // `[workerSlug]` keeps the nav item highlighted on detail pages.
             pages: ['', '[workerSlug]'],
             url: `/project/${projectRef}/workers`,
+            label: 'New',
+            labelVariant: 'warning',
             items: [],
           },
         ],
