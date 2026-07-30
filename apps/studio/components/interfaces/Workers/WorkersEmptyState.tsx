@@ -31,7 +31,7 @@ export const WorkersEmptyState = ({ onCreate }: { onCreate: () => void }) => {
           </p>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
-          <WorkerSnippetTabs snippets={DEFAULT_SNIPPETS} tabs={['ai', 'cli']} />
+          <WorkerSnippetTabs snippets={DEFAULT_SNIPPETS} tabs={['ai', 'config', 'cli']} />
 
           <div className="flex flex-wrap items-center gap-2">
             <Button icon={<Plus />} onClick={onCreate}>

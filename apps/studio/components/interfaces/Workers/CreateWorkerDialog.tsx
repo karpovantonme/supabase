@@ -1,5 +1,5 @@
 import { useParams } from 'common'
-import { Lock } from 'lucide-react'
+import { AlertCircle, Lock } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
@@ -37,7 +37,7 @@ import {
   type WorkerRuntimeId,
   type WorkerSizeId,
 } from '@/lib/constants/workers'
-import { generateWorkerName, workersMockState } from '@/state/workers-mock-state'
+import { checkInstanceCap, generateWorkerName, workersMockState } from '@/state/workers-mock-state'
 
 const Field = ({
   label,
@@ -79,7 +79,12 @@ export const CreateWorkerDialog = ({
     [name, runtime, size, access, instances, projectRef]
   )
 
+  // Soft rail matching the mgmt-api's cap check — deploy is rejected before
+  // any build starts if it would push the project over its instance cap.
+  const capCheck = useMemo(() => checkInstanceCap(instances), [instances, visible])
+
   const handleCreate = () => {
+    if (!capCheck.ok) return
     const worker = workersMockState.createWorker({ name, runtime, size, access, instances })
     toast.success(`Deploying ${UNIT_NAME_LOWER} "${worker.name}"`)
     onCreated?.(worker)
@@ -206,11 +211,30 @@ export const CreateWorkerDialog = ({
           </div>
         </DialogSection>
 
+        {!capCheck.ok && (
+          <DialogSection className="pt-0">
+            <div className="flex items-start gap-3 rounded-md border border-destructive-400 bg-destructive-200/30 p-3">
+              <AlertCircle size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-destructive" />
+              <div>
+                <p className="text-sm text-foreground">
+                  Project at {capCheck.used} of {capCheck.cap} instances used
+                </p>
+                <p className="mt-1 text-xs text-foreground-light">
+                  This {UNIT_NAME_LOWER} would push the project over the alpha cap. Delete an unused
+                  {' '}{UNIT_NAME_LOWER}, or reduce Instances above, before deploying.
+                </p>
+              </div>
+            </div>
+          </DialogSection>
+        )}
+
         <DialogFooter>
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={handleCreate}>Create {UNIT_NAME_LOWER}</Button>
+          <Button onClick={handleCreate} disabled={!capCheck.ok}>
+            Create {UNIT_NAME_LOWER}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

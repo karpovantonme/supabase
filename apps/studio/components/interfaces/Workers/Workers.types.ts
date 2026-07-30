@@ -28,6 +28,8 @@ export interface WorkerLogLine {
   message: string
   // lifecycle-only: the state this line represents (drives its styling)
   state?: WorkerLifecycleState
+  // lifecycle-only: why an ERROR line was emitted (crash | unresponsive | build | …).
+  reason?: WorkerErrorReason
   // request-only fields
   method?: string
   path?: string
@@ -44,6 +46,14 @@ export interface WorkerLifecycleEvent {
   note?: string
 }
 
+/** Why a worker is in the `errored` state, when known. */
+export type WorkerErrorReason =
+  | 'crash'
+  | 'unresponsive'
+  | 'build'
+  | 'entrypoint'
+  | 'dependency'
+
 export interface Worker {
   id: string
   slug: string
@@ -52,6 +62,12 @@ export interface Worker {
   size: WorkerSizeId
   access: WorkerAccessMode
   state: WorkerLifecycleState
+  /**
+   * Present only when `state === 'errored'`. `errored` is a single state; the
+   * reason distinguishes crash vs unresponsive vs build-fail so the UI can
+   * surface actionable copy without exploding the state machine.
+   */
+  errorReason?: WorkerErrorReason
   region: string
   /** number of instances in this deploy (1–10) */
   instances: number

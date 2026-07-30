@@ -7,6 +7,11 @@
 Creation and management of Workers is **CLI-only** at alpha. The dashboard is
 read-mostly: it lists workers, opens logs, and deletes. There is no create form.
 
+See also: [`config-toml.md`](./config-toml.md) for the `config.toml` shape the
+CLI reads, [`end-to-end.md`](./end-to-end.md) for the canonical `embed`
+scenario, and [`lifecycle-diagram.md`](./lifecycle-diagram.md) for the state
+machine + surface swim-lanes.
+
 ## Commands
 
 ### `supabase workers deploy`
@@ -30,6 +35,33 @@ supabase workers deploy [name] [flags]
 
 On success the CLI prints the worker's endpoint (public) or a note that it has
 no endpoint (private), then streams lifecycle events until it reaches `active`.
+
+#### Config resolution
+
+For each field, the CLI resolves values in this order (highest wins):
+
+1. Explicit `--flag`
+2. `[workers.<name>]` block in `supabase/config.toml`
+3. Auto-detection from the source tree (runtime only — see `config-toml.md`)
+4. Interactive prompt if the field is still unresolved
+5. Documented default
+
+`supabase workers deploy` with no arguments deploys every `[workers.<name>]`
+in `config.toml` and every subdirectory of `workers.directory` (default
+`./supabase/workers`). `supabase workers deploy <name>` deploys just one.
+
+The CLI offers to write interactive answers back to `config.toml` on first
+run (behavior deferred — flagged in `config-toml.md` follow-ups).
+
+#### Exit codes
+
+| Code | Meaning                                                     |
+| ---- | ----------------------------------------------------------- |
+| `0`  | Deploy reached `active`.                                    |
+| `1`  | Deploy failed to reach `active` (`errored` with `reason=build|entrypoint|dependency`). Last 20 build-log lines are printed. |
+| `2`  | Project cap hit (`409 cap_exceeded`). CLI prints `N of 100 used` and points at delete/reduce-instances. |
+| `3`  | Auth / project-link error. Prompts `supabase link`.         |
+| `4`  | Config validation error (unknown key in `[workers.<name>]`, invalid `size`, etc.). |
 
 ### `supabase workers list`
 

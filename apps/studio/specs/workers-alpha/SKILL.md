@@ -30,14 +30,41 @@ is the entire agent surface.
 
 ## Recipes
 
-### Deploy a worker
+### Deploy a worker (code-first, via `config.toml`)
+
+Prefer writing config to `supabase/config.toml` and running a bare deploy —
+that's the code-first path and it round-trips cleanly if the user commits
+the file. Only reach for flags when the user explicitly asks for a one-off.
+
+1. Place code under `supabase/workers/<name>/` (this directory is
+   auto-discovered — nothing else to configure for that convention).
+2. Append a `[workers.<name>]` block to `supabase/config.toml`:
+
+   ```toml
+   [workers.embed]
+   runtime   = "python"
+   size      = "2x1"
+   access    = "public"
+   instances = 1
+   secrets   = ["OPENAI_API_KEY"]     # names only — values live in Secrets API
+   ```
+
+3. Deploy:
+
+   ```bash
+   supabase workers deploy embed
+   ```
+
+Report back the endpoint (public) or that it has no endpoint (private). Never
+promise autoscaling or load balancing.
+
+### Deploy without config (flags only)
+
+Fallback when the user isn't ready to touch `config.toml`:
 
 ```bash
 supabase workers deploy my-worker --runtime node --size 2x1 --access public --instances 1
 ```
-
-Report back the endpoint (public) or that it has no endpoint (private). Never
-promise autoscaling or load balancing.
 
 ### List / inspect
 
@@ -57,6 +84,27 @@ supabase workers delete my-worker
 Warn the user first: deletion is immediate, there is no drain period, and a
 public endpoint stops responding right away. Deleting frees its instances.
 
+### Recover from an errored deploy
+
+`errored` is a single state with an optional `reason` (`build`,
+`entrypoint`, `dependency`, `crash`, `unresponsive`). There is no
+auto-restart at alpha — recovery is always a `redeploy`.
+
+1. Read the last few lines of `supabase workers logs <name>` to find the
+   `ERROR` lifecycle line and the `reason`.
+2. If `reason=build|entrypoint|dependency`: fix the source and re-run
+   `supabase workers deploy <name>`.
+3. If `reason=crash|unresponsive`: fix the code, then redeploy the same way.
+   Do NOT try to `resume` an errored worker — the state machine treats
+   redeploy as the recovery edge.
+
+### Handle the project cap
+
+If a deploy fails with exit code `2` (`cap_exceeded`), the project is at
+100 of 100 instances. Options: delete an unused worker
+(`supabase workers delete <name>`), or reduce `instances` in a fatter
+worker's `[workers.<name>]` block. Do not silently retry.
+
 ## Honesty rules
 
 - If asked to resize, explain there is no resize — offer delete + redeploy.
@@ -64,3 +112,5 @@ public endpoint stops responding right away. Deleting frees its instances.
   instance count against the cap instead.
 - If asked to upgrade an Edge Function into a Worker, explain that flow doesn't
   exist yet.
+- If asked to auto-restart a crashed worker, explain there is no auto-restart
+  at alpha; the user or agent must `redeploy`.

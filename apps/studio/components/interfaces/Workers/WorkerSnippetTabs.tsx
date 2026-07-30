@@ -1,20 +1,21 @@
-import { Code2, Sparkles, Terminal } from 'lucide-react'
+import { Code2, FileCode2, Sparkles, Terminal } from 'lucide-react'
 import { cn, Tabs, TabsContent, TabsList, TabsTrigger } from 'ui'
 
 import CopyButton from '@/components/ui/CopyButton'
 import type { WorkerSnippets } from './workerSnippets'
 
-type SnippetKey = 'ai' | 'cli' | 'curl'
+type SnippetKey = 'ai' | 'config' | 'cli' | 'curl'
 
 /**
- * The "AI Prompt | CLI | curl" snippet card, mirroring the code-first prompt
- * pattern in the docs. Tabs + code render as one bordered widget: a light tab
- * header over a darker snippet panel. Every panel is copyable so a user can run
- * it themselves instead of (or alongside) the dashboard create flow.
+ * The "AI Prompt | Config | CLI | curl" snippet card, mirroring the code-first
+ * prompt pattern in the docs. Tabs + code render as one bordered widget: a
+ * light tab header over a darker snippet panel. Every panel is copyable so a
+ * user can run it themselves instead of (or alongside) the dashboard create
+ * flow. `config` is the config.toml block agents/humans should commit.
  */
 export const WorkerSnippetTabs = ({
   snippets,
-  tabs = ['ai', 'cli', 'curl'],
+  tabs = ['ai', 'config', 'cli', 'curl'],
   className,
 }: {
   snippets: WorkerSnippets
@@ -32,6 +33,11 @@ export const WorkerSnippetTabs = ({
             <Sparkles size={13} strokeWidth={1.5} /> AI Prompt
           </TabsTrigger>
         )}
+        {tabs.includes('config') && (
+          <TabsTrigger value="config" className="gap-1.5">
+            <FileCode2 size={13} strokeWidth={1.5} /> config.toml
+          </TabsTrigger>
+        )}
         {tabs.includes('cli') && (
           <TabsTrigger value="cli" className="gap-1.5">
             <Terminal size={13} strokeWidth={1.5} /> CLI
@@ -44,9 +50,8 @@ export const WorkerSnippetTabs = ({
         )}
       </TabsList>
 
-      {tabs.includes('ai') && (
-        <SnippetPanel value="ai" text={snippets.aiPrompt} prose />
-      )}
+      {tabs.includes('ai') && <SnippetPanel value="ai" text={snippets.aiPrompt} prose />}
+      {tabs.includes('config') && <SnippetPanel value="config" text={snippets.configToml} />}
       {tabs.includes('cli') && <SnippetPanel value="cli" text={snippets.cli} />}
       {tabs.includes('curl') && <SnippetPanel value="curl" text={snippets.curl} />}
     </Tabs>

@@ -1,16 +1,52 @@
 import { useParams } from 'common'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { Check, Eye, ScrollText } from 'lucide-react'
+import { AlertCircle, Check, Eye, RefreshCw, ScrollText } from 'lucide-react'
 import Link from 'next/link'
 import { useMemo } from 'react'
+import { toast } from 'sonner'
 import { Button } from 'ui'
 import { Chart, ChartMetric } from 'ui-patterns/Chart'
 
 import { getLinesSinceLastDeploy } from './workerSessions'
 import { WorkerActorBadge, WorkerStateBadge } from '../WorkerBadges'
-import type { Worker } from '../Workers.types'
+import type { Worker, WorkerErrorReason } from '../Workers.types'
 import { ConstrainedIntegrationTabScaffold } from '@/components/interfaces/Integrations/ConstrainedIntegrationTabScaffold'
+import { UNIT_NAME_LOWER } from '@/lib/constants/workers'
+import { workersMockState } from '@/state/workers-mock-state'
+
+// Copy for each `errored` reason surfaced on the Overview alert — small,
+// hardcoded map so it lives next to the UI it drives.
+const ERROR_REASON_COPY: Record<
+  WorkerErrorReason,
+  { title: string; description: string }
+> = {
+  crash: {
+    title: 'Worker crashed',
+    description:
+      'The process exited with an uncaught exception. Fix the code and redeploy — there is no auto-restart at alpha.',
+  },
+  unresponsive: {
+    title: 'Worker unresponsive',
+    description:
+      'The worker stopped responding on $PORT and failed health checks. Fix the hang and redeploy.',
+  },
+  build: {
+    title: 'Deploy failed at build',
+    description:
+      'The image build failed. Check the build log tail in the CLI output, fix the issue, and redeploy.',
+  },
+  entrypoint: {
+    title: 'Entrypoint could not be resolved',
+    description:
+      'The build succeeded but the runtime entrypoint was not found. Set `entrypoint` in config.toml or fix the default file name.',
+  },
+  dependency: {
+    title: 'Dependency install failed',
+    description:
+      'The dependency install step exited non-zero. Check the package manifest and redeploy.',
+  },
+}
 
 dayjs.extend(relativeTime)
 
@@ -53,10 +89,37 @@ export const WorkerOverviewTab = ({ worker }: { worker: Worker }) => {
   }, [worker.logs, worker.lifecycle])
 
   const hasErrorsSinceDeploy = sinceDeploy.errors > 0
+  const isErrored = worker.state === 'errored'
+  const reason = isErrored ? worker.errorReason ?? 'crash' : undefined
+  const reasonCopy = reason ? ERROR_REASON_COPY[reason] : undefined
+
+  const handleRedeploy = () => {
+    workersMockState.resumeWorker(worker.id)
+    toast.success(`Redeploying ${UNIT_NAME_LOWER} "${worker.name}"`)
+  }
 
   return (
     <ConstrainedIntegrationTabScaffold>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+        {/* Errored alert — displayed above the metrics row so the fault is
+            the first thing a reader sees when they land here. */}
+        {isErrored && reasonCopy && (
+          <div className="flex items-start gap-3 rounded-md border border-destructive-400 bg-destructive-200/30 p-4">
+            <AlertCircle
+              size={18}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0 text-destructive"
+            />
+            <div className="flex-1">
+              <p className="text-sm text-foreground">{reasonCopy.title}</p>
+              <p className="mt-1 text-sm text-foreground-light">{reasonCopy.description}</p>
+            </div>
+            <Button variant="default" icon={<RefreshCw />} onClick={handleRedeploy}>
+              Redeploy
+            </Button>
+          </div>
+        )}
+
         {/* Last 24 hours */}
         <section>
           <div className="mb-4 flex items-center gap-2">

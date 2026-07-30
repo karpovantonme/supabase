@@ -89,7 +89,14 @@ export const WorkerLogFeed = ({
               <span className={cn('shrink-0 font-medium tracking-wide', TONE_TEXT[tone])}>
                 {display?.label ?? 'EVENT'}
               </span>
-              <span className="truncate text-foreground-light">{line.message}</span>
+              <span className="truncate text-foreground-light">
+                {line.message}
+                {line.reason && (
+                  <span className={cn('ml-2 uppercase tracking-wide', TONE_TEXT[tone])}>
+                    · {line.reason}
+                  </span>
+                )}
+              </span>
             </div>
           )
         }

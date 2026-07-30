@@ -3,6 +3,7 @@ import { proxy, useSnapshot } from 'valtio'
 
 import type {
   Worker,
+  WorkerErrorReason,
   WorkerLifecycleEvent,
   WorkerLogLine,
 } from '@/components/interfaces/Workers/Workers.types'
@@ -68,13 +69,15 @@ const makeStdoutLog = (message: string, offsetSeconds = 0): WorkerLogLine => ({
 const makeLifecycleLog = (
   state: WorkerLifecycleState,
   offsetSeconds = 0,
-  note?: string
+  note?: string,
+  reason?: WorkerErrorReason
 ): WorkerLogLine => ({
   id: nextId('log'),
   timestamp: isoSecondsAgo(offsetSeconds),
   level: state === 'errored' ? 'error' : 'info',
   kind: 'lifecycle',
   state,
+  reason,
   message: note ?? `Worker ${WORKER_STATE_LABELS[state].toLowerCase()}`,
 })
 
@@ -143,7 +146,7 @@ const buildSampleWorker = (index: number): Worker => {
     events.push({
       state: 'errored',
       offset: Math.round(createdSecondsAgo * 0.2),
-      note: 'Unhandled exception',
+      note: 'Uncaught exception: process exited with code 1',
     })
   }
 
@@ -166,6 +169,7 @@ const buildSampleWorker = (index: number): Worker => {
     size: pick<WorkerSizeId>(['2x1', '2x1', '4x2']),
     access,
     state,
+    errorReason: state === 'errored' ? 'crash' : undefined,
     region: WORKER_REGION.id,
     instances: pick([1, 1, 1, 2, 3]),
     tags: [tag],
@@ -181,6 +185,15 @@ const buildSampleWorker = (index: number): Worker => {
   }
 }
 
+export interface CreateWorkerInput {
+  name: string
+  runtime: WorkerRuntimeId
+  size: WorkerSizeId
+  access: WorkerAccessMode
+  instances: number
+  tags?: string[]
+}
+
 type WorkersMockData = {
   workers: Worker[]
 }
@@ -193,6 +206,50 @@ type WorkersMockState = WorkersMockData & {
   suspendWorker: (id: string) => void
   resumeWorker: (id: string) => void
   deleteWorker: (id: string) => void
+  /**
+   * Crash or hang a live worker — active → errored with a reason. Prototype of
+   * the two most common runtime failure classes at alpha.
+   */
+  crashWorker: (id: string, reason?: 'crash' | 'unresponsive') => void
+  /**
+   * Fail a deploy before it reaches active — deploying → errored with a
+   * build-class reason. Prototype of build/entrypoint/dependency failures.
+   */
+  failDeploy: (id: string, reason?: 'build' | 'entrypoint' | 'dependency') => void
+}
+
+export interface CapCheckResult {
+  ok: boolean
+  used: number
+  cap: number
+  message?: string
+}
+
+/**
+ * Ask whether an additional `wantedInstances` deploy would fit under the
+ * project cap. Standalone so the create dialog can surface it inline without
+ * mutating state — matches how the mgmt-api will reject at the seam.
+ */
+export const checkInstanceCap = (wantedInstances: number): CapCheckResult => {
+  const used = workersMockState.workers.reduce((sum, w) => sum + w.instances, 0)
+  const cap = WORKERS_PROJECT_INSTANCE_CAP
+  if (used + wantedInstances > cap) {
+    return {
+      ok: false,
+      used,
+      cap,
+      message: `Project at ${used} of ${cap} instances used. Delete a worker or reduce instances before deploying.`,
+    }
+  }
+  return { ok: true, used, cap }
+}
+
+const ERROR_LOG_MESSAGE: Record<WorkerErrorReason, string> = {
+  crash: 'Uncaught exception: process exited with code 1',
+  unresponsive: 'Health check failed: worker did not respond on $PORT',
+  build: 'Build failed: check the build log',
+  entrypoint: 'Build failed: entrypoint could not be resolved',
+  dependency: 'Build failed: dependency install exited non-zero',
 }
 
 /** A friendly, unique-ish default name for the create form. */
@@ -204,10 +261,15 @@ const trimHistory = (worker: Worker) => {
     worker.lifecycle.length = HISTORY_LIMITS.lifecycle
 }
 
-const transition = (worker: Worker, state: WorkerLifecycleState, note?: string) => {
+const transition = (
+  worker: Worker,
+  state: WorkerLifecycleState,
+  note?: string,
+  reason?: WorkerErrorReason
+) => {
   worker.state = state
   worker.lifecycle.unshift(makeLifecycleEvent(state, 0, note))
-  worker.logs.unshift(makeLifecycleLog(state, 0, note))
+  worker.logs.unshift(makeLifecycleLog(state, 0, note, reason))
   trimHistory(worker)
 }
 
@@ -236,6 +298,7 @@ export const workersMockState: WorkersMockState = proxy<WorkersMockState>({
       size: input.size,
       access: input.access,
       state: 'deploying',
+      errorReason: undefined,
       region: WORKER_REGION.id,
       instances: input.instances,
       tags: input.tags ?? [],
@@ -295,7 +358,10 @@ export const workersMockState: WorkersMockState = proxy<WorkersMockState>({
     }
 
     if (worker.state === 'active' || worker.state === 'errored') {
-      if (worker.state === 'errored') transition(worker, 'active', 'Recovered after redeploy')
+      if (worker.state === 'errored') {
+        worker.errorReason = undefined
+        transition(worker, 'active', 'Recovered after redeploy')
+      }
       worker.idleSeconds = 0
       if (worker.access === 'public') worker.logs.unshift(makeRequestLog(0))
       else worker.logs.unshift(makeStdoutLog('Handled inbound event', 0))
@@ -318,11 +384,9 @@ export const workersMockState: WorkersMockState = proxy<WorkersMockState>({
   resumeWorker(id: string) {
     const worker = workersMockState.workers.find((w) => w.id === id)
     if (!worker || (worker.state !== 'suspended' && worker.state !== 'errored')) return
-    transition(
-      worker,
-      'resuming',
-      worker.state === 'errored' ? 'Restart requested' : 'Resume requested'
-    )
+    const wasErrored = worker.state === 'errored'
+    transition(worker, 'resuming', wasErrored ? 'Restart requested' : 'Resume requested')
+    if (wasErrored) worker.errorReason = undefined
     const wid = worker.id
     setTimeout(() => {
       const w = workersMockState.workers.find((x) => x.id === wid)
@@ -338,6 +402,34 @@ export const workersMockState: WorkersMockState = proxy<WorkersMockState>({
     const index = workersMockState.workers.findIndex((w) => w.id === id)
     if (index === -1) return
     workersMockState.workers.splice(index, 1)
+  },
+
+  crashWorker(id: string, reason: 'crash' | 'unresponsive' = 'crash') {
+    const worker = workersMockState.workers.find((w) => w.id === id)
+    if (!worker || worker.state !== 'active') return
+    worker.errorReason = reason
+    worker.logs.unshift({
+      id: nextId('log'),
+      timestamp: nowIso(),
+      level: 'error',
+      kind: 'stdout',
+      message: ERROR_LOG_MESSAGE[reason],
+    })
+    transition(worker, 'errored', ERROR_LOG_MESSAGE[reason], reason)
+  },
+
+  failDeploy(id: string, reason: 'build' | 'entrypoint' | 'dependency' = 'build') {
+    const worker = workersMockState.workers.find((w) => w.id === id)
+    if (!worker || worker.state !== 'deploying') return
+    worker.errorReason = reason
+    worker.logs.unshift({
+      id: nextId('log'),
+      timestamp: nowIso(),
+      level: 'error',
+      kind: 'stdout',
+      message: ERROR_LOG_MESSAGE[reason],
+    })
+    transition(worker, 'errored', ERROR_LOG_MESSAGE[reason], reason)
   },
 })
 

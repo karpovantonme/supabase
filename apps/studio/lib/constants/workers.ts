@@ -46,13 +46,38 @@ description: Deploy and manage Supabase Workers (managed compute in microVMs nex
 
 # Supabase Workers (alpha)
 
-- Deploy: \`supabase workers deploy <name> --runtime <node|deno|bun|python|dockerfile> --size <2x1|4x2> --access <public|private> --instances <1-10>\`
-- Inspect: \`supabase workers list\`, \`supabase workers logs <name> --follow\`
-- Remove: \`supabase workers delete <name>\` (immediate, no drain)
+## Deploy from config.toml (preferred)
 
-Constraints: two sizes only (no resize — delete + redeploy), single locked US-West region,
-1–10 instances / 100 per project, no pricing at alpha. Public = HTTP via the API Gateway (needs a
-valid Supabase Auth key); private = no endpoint, its logs are its product.
+Place code under \`supabase/workers/<name>/\` (auto-discovered), then add a block to \`supabase/config.toml\`:
+
+\`\`\`toml
+[workers.embed]
+runtime   = "python"    # node | deno | bun | python | dockerfile
+size      = "2x1"       # 2x1 | 4x2 — no resize
+access    = "public"    # public | private
+instances = 1           # 1..10, project cap 100
+secrets   = ["OPENAI_API_KEY"]   # names only — values from Secrets API
+\`\`\`
+
+Then \`supabase workers deploy embed\`. Report the endpoint (public) or that it has no endpoint (private).
+
+## Fallback: flags only
+
+\`supabase workers deploy <name> --runtime <node|deno|bun|python|dockerfile> --size <2x1|4x2> --access <public|private> --instances <1-10>\`
+
+## Inspect / remove
+
+- \`supabase workers list\`
+- \`supabase workers logs <name> --follow\`
+- \`supabase workers delete <name>\` (immediate, no drain)
+
+## Recovery
+
+\`errored\` has an optional reason (\`build|entrypoint|dependency|crash|unresponsive\`). There is no auto-restart — fix the code and redeploy.
+
+## Constraints
+
+Two sizes only (no resize — delete + redeploy), single locked US-West region, 1–10 instances / 100 per project, no pricing at alpha. Public = HTTP via the API Gateway (needs a valid Supabase Auth key); private = no endpoint, its logs are its product.
 `
 
 // ---------------------------------------------------------------------------
