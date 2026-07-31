@@ -68,7 +68,7 @@ const VercelIntegration: NextPageWithLayout = () => {
   )
 
   const { mutateAsync: createConnections } = useIntegrationVercelConnectionsCreateMutation({
-    onError: () => {},
+    onError: () => undefined,
   })
 
   const connectProject = useCallback(async () => {
